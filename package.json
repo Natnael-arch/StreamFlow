@@ -11,6 +11,7 @@
     "db:push": "drizzle-kit push"
   },
   "dependencies": {
+    "@aptos-labs/ts-sdk": "^5.2.0",
     "@hookform/resolvers": "^3.10.0",
     "@jridgewell/trace-mapping": "^0.3.25",
     "@privy-io/react-auth": "^3.8.1",
@@ -73,6 +74,7 @@
     "vaul": "^1.1.2",
     "wouter": "^3.3.5",
     "ws": "^8.18.0",
+    "x402plus": "^0.1.0",
     "zod": "^3.24.2",
     "zod-validation-error": "^3.4.0"
   },
