@@ -1,103 +1,99 @@
 /**
  * Session Store for StreamFlow
  * 
- * In-memory storage for payment sessions.
- * Uses a Map for O(1) lookups by session ID.
- * 
- * Note: This is suitable for development and hackathon demos.
- * For production, replace with a persistent database (PostgreSQL, Redis, etc.)
+ * PostgreSQL-backed storage for payment sessions using Drizzle ORM.
  */
 
 import type { Session, SessionStatus } from "@shared/schema";
+import { sessions } from "@shared/schema";
+import { db } from "./db";
+import { eq, and, desc } from "drizzle-orm";
 
 class SessionStore {
-  private sessions: Map<string, Session>;
-
   constructor() {
-    this.sessions = new Map();
-    console.log("[SessionStore] Initialized in-memory session storage");
+    console.log("[SessionStore] Initialized PostgreSQL session storage");
   }
 
   /**
    * Creates a new session and stores it
    */
-  createSession(
+  async createSession(
     sessionId: string,
     viewerAddress: string,
     creatorAddress: string,
     ratePerSecond: number
-  ): Session {
-    const session: Session = {
+  ): Promise<Session> {
+    const startTime = Date.now();
+    
+    const [dbSession] = await db.insert(sessions).values({
       sessionId,
       viewerAddress,
       creatorAddress,
       ratePerSecond,
-      startTime: Date.now(),
-      endTime: null,
-      totalSeconds: 0,
-      totalPaid: 0,
+      startTime,
       status: "active",
-      txHash: null,
-    };
+    }).returning();
 
-    this.sessions.set(sessionId, session);
     console.log(`[SessionStore] Created session: ${sessionId}`);
     
-    return session;
+    return this.mapDbToSession(dbSession);
   }
 
   /**
    * Retrieves a session by ID
    */
-  getSession(sessionId: string): Session | undefined {
-    return this.sessions.get(sessionId);
+  async getSession(sessionId: string): Promise<Session | undefined> {
+    const [dbSession] = await db.select().from(sessions).where(eq(sessions.sessionId, sessionId));
+    return dbSession ? this.mapDbToSession(dbSession) : undefined;
   }
 
   /**
    * Gets all sessions, optionally filtered by status or address
    */
-  getAllSessions(filters?: {
+  async getAllSessions(filters?: {
     viewerAddress?: string;
     creatorAddress?: string;
     status?: SessionStatus;
-  }): Session[] {
-    let sessions = Array.from(this.sessions.values());
-
-    if (filters) {
-      if (filters.viewerAddress) {
-        sessions = sessions.filter(s => s.viewerAddress === filters.viewerAddress);
-      }
-      if (filters.creatorAddress) {
-        sessions = sessions.filter(s => s.creatorAddress === filters.creatorAddress);
-      }
-      if (filters.status) {
-        sessions = sessions.filter(s => s.status === filters.status);
-      }
+  }): Promise<Session[]> {
+    let query = db.select().from(sessions);
+    
+    const conditions = [];
+    if (filters?.viewerAddress) {
+      conditions.push(eq(sessions.viewerAddress, filters.viewerAddress));
+    }
+    if (filters?.creatorAddress) {
+      conditions.push(eq(sessions.creatorAddress, filters.creatorAddress));
+    }
+    if (filters?.status) {
+      conditions.push(eq(sessions.status, filters.status));
     }
 
-    // Sort by start time, most recent first
-    return sessions.sort((a, b) => b.startTime - a.startTime);
+    const results = conditions.length > 0
+      ? await db.select().from(sessions).where(and(...conditions)).orderBy(desc(sessions.startTime))
+      : await db.select().from(sessions).orderBy(desc(sessions.startTime));
+
+    return results.map(this.mapDbToSession);
   }
 
   /**
    * Gets all active sessions for a viewer
    */
-  getActiveSessionsForViewer(viewerAddress: string): Session[] {
+  async getActiveSessionsForViewer(viewerAddress: string): Promise<Session[]> {
     return this.getAllSessions({ viewerAddress, status: "active" });
   }
 
   /**
    * Gets all sessions for a creator
    */
-  getSessionsForCreator(creatorAddress: string): Session[] {
+  async getSessionsForCreator(creatorAddress: string): Promise<Session[]> {
     return this.getAllSessions({ creatorAddress });
   }
 
   /**
    * Stops a session and calculates the final payment
    */
-  stopSession(sessionId: string): Session | null {
-    const session = this.sessions.get(sessionId);
+  async stopSession(sessionId: string): Promise<Session | null> {
+    const session = await this.getSession(sessionId);
     
     if (!session) {
       console.log(`[SessionStore] Session not found: ${sessionId}`);
@@ -113,47 +109,51 @@ class SessionStore {
     const totalSeconds = Math.floor((endTime - session.startTime) / 1000);
     const totalPaid = totalSeconds * session.ratePerSecond;
 
-    session.endTime = endTime;
-    session.totalSeconds = totalSeconds;
-    session.totalPaid = totalPaid;
-    session.status = "stopped";
-
-    this.sessions.set(sessionId, session);
+    const [updated] = await db.update(sessions)
+      .set({
+        endTime,
+        totalSeconds,
+        totalPaid,
+        status: "stopped",
+      })
+      .where(eq(sessions.sessionId, sessionId))
+      .returning();
     
     console.log(`[SessionStore] Stopped session: ${sessionId}`);
     console.log(`  - Duration: ${totalSeconds} seconds`);
     console.log(`  - Total Paid: ${totalPaid} MOVE`);
 
-    return session;
+    return this.mapDbToSession(updated);
   }
 
   /**
    * Marks a session as settled with transaction hash
    */
-  settleSession(sessionId: string, txHash: string): Session | null {
-    const session = this.sessions.get(sessionId);
+  async settleSession(sessionId: string, txHash: string): Promise<Session | null> {
+    const [updated] = await db.update(sessions)
+      .set({
+        status: "settled",
+        txHash,
+      })
+      .where(eq(sessions.sessionId, sessionId))
+      .returning();
     
-    if (!session) {
+    if (!updated) {
       console.log(`[SessionStore] Session not found for settlement: ${sessionId}`);
       return null;
     }
 
-    session.status = "settled";
-    session.txHash = txHash;
-
-    this.sessions.set(sessionId, session);
-    
     console.log(`[SessionStore] Settled session: ${sessionId}`);
     console.log(`  - Transaction Hash: ${txHash}`);
 
-    return session;
+    return this.mapDbToSession(updated);
   }
 
   /**
    * Calculates the current cost of an active session
    */
-  calculateCurrentCost(sessionId: string): { seconds: number; cost: number } | null {
-    const session = this.sessions.get(sessionId);
+  async calculateCurrentCost(sessionId: string): Promise<{ seconds: number; cost: number } | null> {
+    const session = await this.getSession(sessionId);
     
     if (!session) {
       return null;
@@ -176,26 +176,62 @@ class SessionStore {
   /**
    * Gets session statistics
    */
-  getStats(): {
+  async getStats(): Promise<{
     totalSessions: number;
     activeSessions: number;
     totalRevenue: number;
-  } {
-    const sessions = Array.from(this.sessions.values());
+  }> {
+    const allSessions = await db.select().from(sessions);
     
     return {
-      totalSessions: sessions.length,
-      activeSessions: sessions.filter(s => s.status === "active").length,
-      totalRevenue: sessions.reduce((sum, s) => sum + s.totalPaid, 0),
+      totalSessions: allSessions.length,
+      activeSessions: allSessions.filter(s => s.status === "active").length,
+      totalRevenue: allSessions.reduce((sum, s) => sum + (s.totalPaid || 0), 0),
     };
   }
 
   /**
-   * Clears all sessions (for testing/development)
+   * Updates session from webhook events
    */
-  clear(): void {
-    this.sessions.clear();
-    console.log("[SessionStore] Cleared all sessions");
+  async updateFromWebhook(
+    sessionId: string, 
+    eventType: string, 
+    txHash?: string
+  ): Promise<Session | null> {
+    const session = await this.getSession(sessionId);
+    if (!session) return null;
+
+    if (eventType === "payment_confirmed" && txHash) {
+      return this.settleSession(sessionId, txHash);
+    }
+    
+    if (eventType === "payment_failed" || eventType === "session_expired") {
+      const [updated] = await db.update(sessions)
+        .set({ status: "stopped" })
+        .where(eq(sessions.sessionId, sessionId))
+        .returning();
+      return updated ? this.mapDbToSession(updated) : null;
+    }
+
+    return session;
+  }
+
+  /**
+   * Maps database row to Session interface
+   */
+  private mapDbToSession(dbSession: typeof sessions.$inferSelect): Session {
+    return {
+      sessionId: dbSession.sessionId,
+      viewerAddress: dbSession.viewerAddress,
+      creatorAddress: dbSession.creatorAddress,
+      ratePerSecond: dbSession.ratePerSecond,
+      startTime: dbSession.startTime,
+      endTime: dbSession.endTime,
+      totalSeconds: dbSession.totalSeconds,
+      totalPaid: dbSession.totalPaid,
+      status: dbSession.status as SessionStatus,
+      txHash: dbSession.txHash,
+    };
   }
 }
 
