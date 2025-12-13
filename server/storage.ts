@@ -1,9 +1,7 @@
-import { type User, type InsertUser } from "@shared/schema";
+import { type User, type InsertUser, type Session, type SessionStatus } from "@shared/schema";
 import { randomUUID } from "crypto";
 
-// modify the interface with any CRUD methods
-// you might need
-
+// Storage interface for users
 export interface IStorage {
   getUser(id: string): Promise<User | undefined>;
   getUserByUsername(username: string): Promise<User | undefined>;
