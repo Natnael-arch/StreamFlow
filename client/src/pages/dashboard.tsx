@@ -1,6 +1,7 @@
 import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { useWallet } from "@/hooks/use-wallet";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -101,6 +102,8 @@ function AppSidebar() {
 }
 
 export default function Dashboard() {
+  const wallet = useWallet();
+  
   const { data: statsData, isLoading: statsLoading } = useQuery<{ stats: StreamStats }>({
     queryKey: ['/api/stats'],
     refetchInterval: 5000,
@@ -154,7 +157,7 @@ export default function Dashboard() {
               </Link>
               <Button variant="outline" size="sm" data-testid="button-wallet">
                 <Wallet className="mr-2 h-4 w-4" />
-                0xabcd...ef01
+                {wallet.connected ? wallet.formatAddress(wallet.address) : "Not Connected"}
               </Button>
             </div>
           </header>
