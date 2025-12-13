@@ -45,3 +45,7 @@ integrations = ["javascript_mem_db:1.0.0"]
 
 [userenv.shared]
 VITE_PRIVY_APP_ID = "cmj44r5u101ekkz0bq6cc346o"
+MOVEMENT_RPC_URL = "https://aptos.testnet.porto.movementlabs.xyz/v1"
+MOVEMENT_NETWORK = "movement-testnet"
+MOVEMENT_ASSET = "0x1::aptos_coin::AptosCoin"
+MOVEMENT_FACILITATOR_URL = "https://facilitator.stableyard.fi"
