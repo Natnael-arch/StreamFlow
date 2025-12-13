@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { sessionStore } from "./sessionStore";
-import { openX402Session, settleX402Session, isValidWalletAddress, getX402Config } from "./x402";
+import { openX402Session, settleX402Session, isValidWalletAddress, getX402Config, createPaymentRequirements, verifyPaymentHeader } from "./x402";
 import { startSessionSchema, stopSessionSchema, webhookSchema } from "@shared/schema";
 import type {
   StartSessionRequest,
@@ -11,6 +11,7 @@ import type {
   GetSessionResponse,
   GetAllSessionsResponse,
   WebhookResponse,
+  SettleSessionResponse,
 } from "@shared/schema";
 
 export async function registerRoutes(
@@ -142,6 +143,102 @@ export async function registerRoutes(
       return res.status(200).json(response);
     } catch (error) {
       console.error("[API] Error stopping session:", error);
+      return res.status(500).json({ error: "Internal server error" });
+    }
+  });
+
+  /**
+   * POST /api/session/:sessionId/settle
+   * x402 payment settlement endpoint.
+   * 
+   * Flow:
+   * 1. If no X-PAYMENT header -> return HTTP 402 with PaymentRequirements
+   * 2. If X-PAYMENT header present -> verify payment, settle session, return tx hash
+   * 
+   * This enables withX402Fetch on the client to automatically handle payment.
+   */
+  app.post("/api/session/:sessionId/settle", async (req, res) => {
+    const { sessionId } = req.params;
+    const paymentHeader = req.get("X-PAYMENT");
+    
+    console.log("[API] POST /api/session/:sessionId/settle -", sessionId);
+    console.log("[API] X-PAYMENT header present:", !!paymentHeader);
+
+    try {
+      const session = await sessionStore.getSession(sessionId);
+      
+      if (!session) {
+        return res.status(404).json({ error: "Session not found" });
+      }
+
+      if (session.status === "settled") {
+        return res.status(400).json({
+          error: "Session already settled",
+          txHash: session.txHash,
+        });
+      }
+
+      let totalSeconds = session.totalSeconds;
+      let totalAmount = session.totalPaid;
+      
+      if (session.status === "active") {
+        const currentCost = await sessionStore.calculateCurrentCost(sessionId);
+        if (currentCost) {
+          totalSeconds = currentCost.seconds;
+          totalAmount = currentCost.cost;
+        }
+      }
+
+      if (!paymentHeader) {
+        console.log("[API] No X-PAYMENT header, returning 402 with PaymentRequirements");
+        
+        const resourceUrl = `${req.protocol}://${req.get('host')}/api/session/${sessionId}/settle`;
+        const paymentRequirements = createPaymentRequirements(
+          sessionId,
+          totalAmount,
+          totalSeconds,
+          resourceUrl
+        );
+        
+        res.setHeader("Content-Type", "application/json");
+        return res.status(402).json(paymentRequirements);
+      }
+
+      console.log("[API] X-PAYMENT header found, verifying payment");
+      
+      const stoppedSession = session.status === "active" 
+        ? await sessionStore.stopSession(sessionId)
+        : session;
+      
+      if (!stoppedSession) {
+        return res.status(500).json({ error: "Failed to stop session" });
+      }
+
+      const verification = await verifyPaymentHeader(paymentHeader, sessionId, stoppedSession.totalPaid);
+      
+      if (!verification.success) {
+        return res.status(402).json({ 
+          error: "Payment verification failed",
+          message: "Payment header invalid or insufficient",
+        });
+      }
+
+      await sessionStore.settleSession(sessionId, verification.txHash);
+      
+      console.log("[API] Session settled successfully:", sessionId);
+      console.log("[API] Transaction hash:", verification.txHash);
+
+      const response: SettleSessionResponse = {
+        success: true,
+        txHash: verification.txHash,
+        settledAmount: stoppedSession.totalPaid,
+        sessionId: sessionId,
+        message: "Payment verified and session settled successfully",
+      };
+
+      return res.status(200).json(response);
+    } catch (error) {
+      console.error("[API] Error settling session:", error);
       return res.status(500).json({ error: "Internal server error" });
     }
   });

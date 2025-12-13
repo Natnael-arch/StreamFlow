@@ -8,6 +8,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { useWallet } from "@/hooks/use-wallet";
+import { useX402 } from "@/hooks/use-x402";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { 
   Play, 
@@ -17,9 +18,10 @@ import {
   LayoutDashboard,
   Zap,
   TrendingUp,
-  Radio
+  Radio,
+  ExternalLink
 } from "lucide-react";
-import type { StartSessionResponse, StopSessionResponse } from "@shared/schema";
+import type { StartSessionResponse } from "@shared/schema";
 
 interface StreamStats {
   totalEarnings: number;
@@ -31,10 +33,13 @@ interface StreamStats {
 export default function StreamView() {
   const { toast } = useToast();
   const wallet = useWallet();
+  const x402 = useX402();
   const [isWatching, setIsWatching] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [elapsedTime, setElapsedTime] = useState(0);
   const [totalCost, setTotalCost] = useState(0);
+  const [lastTxHash, setLastTxHash] = useState<string | null>(null);
+  const [isSettling, setIsSettling] = useState(false);
   
   const ratePerSecond = 0.001;
   const viewerAddress = wallet.address || "0x0000000000000000000000000000000000000000";
@@ -74,29 +79,32 @@ export default function StreamView() {
     },
   });
 
-  const stopMutation = useMutation({
-    mutationFn: async () => {
-      if (!sessionId) throw new Error("No active session");
-      const response = await apiRequest('POST', '/api/session/stop', { sessionId });
-      return await response.json() as StopSessionResponse;
-    },
-    onSuccess: (data) => {
+  const handleStopAndSettle = async () => {
+    if (!sessionId) return;
+    
+    setIsSettling(true);
+    try {
+      const result = await x402.settleSession(sessionId);
       setIsWatching(false);
+      setLastTxHash(result.txHash);
+      
       toast({
-        title: "Stream Stopped",
-        description: `Total paid: $${data.totalPaid.toFixed(4)} for ${data.totalSeconds}s`,
+        title: "Payment Settled",
+        description: `Paid $${result.settledAmount.toFixed(4)} via x402`,
       });
+      
       queryClient.invalidateQueries({ queryKey: ['/api/sessions'] });
       queryClient.invalidateQueries({ queryKey: ['/api/stats'] });
-    },
-    onError: () => {
+    } catch (error) {
       toast({
-        title: "Error",
-        description: "Failed to stop stream session",
+        title: "Settlement Error",
+        description: error instanceof Error ? error.message : "Failed to settle payment",
         variant: "destructive",
       });
-    },
-  });
+    } finally {
+      setIsSettling(false);
+    }
+  };
 
   useEffect(() => {
     let interval: NodeJS.Timeout;
@@ -134,7 +142,7 @@ export default function StreamView() {
 
   const handleToggleStream = () => {
     if (isWatching) {
-      stopMutation.mutate();
+      handleStopAndSettle();
     } else {
       startMutation.mutate();
     }
@@ -309,15 +317,17 @@ export default function StreamView() {
                   size="lg"
                   variant={isWatching ? "destructive" : "default"}
                   onClick={handleToggleStream}
-                  disabled={!wallet.connected || startMutation.isPending || stopMutation.isPending}
+                  disabled={!wallet.connected || startMutation.isPending || isSettling}
                   data-testid="button-toggle-stream"
                 >
-                  {startMutation.isPending || stopMutation.isPending ? (
-                    "Processing..."
+                  {startMutation.isPending ? (
+                    "Starting..."
+                  ) : isSettling ? (
+                    "Settling Payment..."
                   ) : isWatching ? (
                     <>
                       <Pause className="mr-2 h-4 w-4" />
-                      Stop Watching
+                      Stop & Settle
                     </>
                   ) : (
                     <>
@@ -326,6 +336,18 @@ export default function StreamView() {
                     </>
                   )}
                 </Button>
+                
+                {lastTxHash && !isWatching && (
+                  <div className="flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                    <span>Last tx:</span>
+                    <code className="font-mono bg-muted px-1 py-0.5 rounded text-xs">
+                      {lastTxHash.slice(0, 12)}...
+                    </code>
+                    {!lastTxHash.startsWith('demo_') && (
+                      <ExternalLink className="h-3 w-3" />
+                    )}
+                  </div>
+                )}
                 
                 {!wallet.connected && (
                   <p className="text-xs text-center text-muted-foreground">

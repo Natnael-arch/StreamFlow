@@ -39,12 +39,28 @@ Preferred communication style: Simple, everyday language.
 - **Schema Location**: `shared/schema.ts` contains both database tables and TypeScript interfaces
 
 ### Payment Integration (x402 Protocol)
-- **Current State**: Placeholder functions returning mock data for hackathon demo
-- **Location**: `server/x402.ts`
+- **Location**: `server/x402.ts` and `client/src/hooks/use-x402.ts`
+- **Protocol Flow**:
+  1. Client calls `POST /api/session/:id/settle` without payment header
+  2. Server returns HTTP 402 with `PaymentRequirements` JSON
+  3. Client generates payment header (demo or signed)
+  4. Client retries with `X-PAYMENT` header
+  5. Server verifies payment and returns transaction hash
+- **Settle Endpoint**: `POST /api/session/:sessionId/settle`
 - **Functions**:
   - `openX402Session()` - Creates payment channel between viewer and creator
   - `settleX402Session()` - Finalizes payment with calculated total
-- **Integration Ready**: Designed to swap in real x402 SDK from Movement blockchain
+  - `createPaymentRequirements()` - Generates 402 response payload
+  - `verifyPaymentHeader()` - Validates payment header with facilitator
+- **Frontend Hook**: `useX402()` - Handles 402 flow automatically
+
+### Environment Variables for x402
+- `MOVEMENT_PAY_TO` - Wallet address to receive payments (production)
+- `PLATFORM_PRIVATE_KEY` - Server signing key (production)
+- `MOVEMENT_NETWORK` - Blockchain network (default: movement-testnet)
+- `MOVEMENT_FACILITATOR_URL` - x402 facilitator URL
+- `X402_ACCEPT_DEMO_PAYMENTS=true` - Accept demo payments in dev (for testing)
+- `VITE_USE_MOCK_WALLET=true` - Use mock wallet instead of Privy (for testing)
 
 ### Project Structure
 ```

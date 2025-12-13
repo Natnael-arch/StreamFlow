@@ -49,3 +49,7 @@ MOVEMENT_RPC_URL = "https://aptos.testnet.porto.movementlabs.xyz/v1"
 MOVEMENT_NETWORK = "movement-testnet"
 MOVEMENT_ASSET = "0x1::aptos_coin::AptosCoin"
 MOVEMENT_FACILITATOR_URL = "https://facilitator.stableyard.fi"
+
+[userenv.development]
+VITE_USE_MOCK_WALLET = "true"
+X402_ACCEPT_DEMO_PAYMENTS = "true"

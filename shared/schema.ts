@@ -103,6 +103,26 @@ export interface X402SettleSessionResult {
   settledAmount: number;
 }
 
+export interface PaymentRequirements {
+  scheme: string;
+  network: string;
+  maxAmountRequired: string;
+  resource: string;
+  description: string;
+  mimeType: string;
+  payTo: string;
+  maxTimeoutSeconds: number;
+  asset: string;
+}
+
+export interface SettleSessionResponse {
+  success: boolean;
+  txHash: string | null;
+  settledAmount: number;
+  sessionId: string;
+  message: string;
+}
+
 // Webhook types for x402 payment status updates
 export interface X402WebhookPayload {
   eventType: "payment_confirmed" | "payment_failed" | "session_expired";

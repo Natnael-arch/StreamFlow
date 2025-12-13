@@ -103,6 +103,12 @@ function MockWalletProvider({ children }: Props) {
 
 export function PrivyProvider({ children }: Props) {
   const appId = import.meta.env.VITE_PRIVY_APP_ID;
+  const useMockWallet = import.meta.env.VITE_USE_MOCK_WALLET === 'true';
+  
+  if (useMockWallet) {
+    console.log('[Wallet] Using mock wallet (VITE_USE_MOCK_WALLET=true)');
+    return <MockWalletProvider>{children}</MockWalletProvider>;
+  }
   
   if (!appId) {
     console.warn('Privy App ID not configured. Using demo mode.');
