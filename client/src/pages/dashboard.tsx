@@ -2,6 +2,7 @@ import { Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { useWallet } from "@/hooks/use-wallet";
+import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -103,6 +104,7 @@ function AppSidebar() {
 
 export default function Dashboard() {
   const wallet = useWallet();
+  const { toast } = useToast();
   
   const { data: statsData, isLoading: statsLoading } = useQuery<{ stats: StreamStats }>({
     queryKey: ['/api/stats'],
@@ -155,7 +157,17 @@ export default function Dashboard() {
                   View Stream
                 </Button>
               </Link>
-              <Button variant="outline" size="sm" data-testid="button-wallet">
+              <Button 
+                variant="outline" 
+                size="sm" 
+                data-testid="button-wallet"
+                onClick={async () => {
+                  if (wallet.connected && wallet.address) {
+                    await navigator.clipboard.writeText(wallet.address);
+                    toast({ description: "Wallet address copied" });
+                  }
+                }}
+              >
                 <Wallet className="mr-2 h-4 w-4" />
                 {wallet.connected ? wallet.formatAddress(wallet.address) : "Not Connected"}
               </Button>

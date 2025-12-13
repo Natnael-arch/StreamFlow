@@ -158,7 +158,17 @@ export default function StreamView() {
             </Link>
             
             {wallet.connected ? (
-              <Button variant="outline" size="sm" data-testid="button-wallet-connected">
+              <Button 
+                variant="outline" 
+                size="sm" 
+                data-testid="button-wallet-connected"
+                onClick={async () => {
+                  if (wallet.address) {
+                    await navigator.clipboard.writeText(wallet.address);
+                    toast({ description: "Wallet address copied" });
+                  }
+                }}
+              >
                 <Wallet className="mr-2 h-4 w-4" />
                 {wallet.formatAddress(wallet.address)}
               </Button>
