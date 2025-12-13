@@ -1,7 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { sessionStore } from "./sessionStore";
-import { openX402Session, settleX402Session, isValidWalletAddress } from "./x402";
+import { openX402Session, settleX402Session, isValidWalletAddress, getX402Config } from "./x402";
 import { startSessionSchema, stopSessionSchema, webhookSchema } from "@shared/schema";
 import type {
   StartSessionRequest,
@@ -314,6 +314,20 @@ export async function registerRoutes(
         message: "Internal server error",
       } as WebhookResponse);
     }
+  });
+
+  /**
+   * GET /api/x402/config
+   * Returns x402 configuration info for the frontend
+   */
+  app.get("/api/x402/config", async (req, res) => {
+    const config = getX402Config();
+    return res.status(200).json({
+      network: config.network,
+      asset: config.asset,
+      isProductionMode: config.isProductionMode,
+      facilitatorUrl: config.facilitatorUrl,
+    });
   });
 
   return httpServer;
